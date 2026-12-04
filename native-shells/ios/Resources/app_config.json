@@ -1,0 +1,9 @@
+{
+  "platform": "ios",
+  "orientation": "portrait",
+  "iosFullscreen": false,
+  "nativeNetHijack": false,
+  "mode": "standard",
+  "hotUpdateUrl": "",
+  "manifestFile": "ios-manifest.json"
+}
