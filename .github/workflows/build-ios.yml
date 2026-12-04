@@ -1,0 +1,71 @@
+name: Build iOS Native Shell
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build-ios-shell:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate placeholder PNG assets for XcodeGen
+        run: |
+          python3 - <<'PY'
+          import struct, zlib, pathlib
+          def make_png(w, h, rgba=(37, 99, 235, 255)):
+              def chunk(tag, data):
+                  return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
+              raw = b''.join(b'\x00' + bytes(rgba) * w for _ in range(h))
+              ihdr = struct.pack('!IIBBBBB', w, h, 8, 6, 0, 0, 0)
+              return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+          res = pathlib.Path('native-shells/ios/Resources')
+          for name, size in [
+              ('AppIcon60x60@2x.png', 120),
+              ('AppIcon60x60@3x.png', 180),
+              ('AppIcon76x76@2x~ipad.png', 152),
+              ('AppIcon83.5x83.5@2x~ipad.png', 167),
+              ('AppIcon1024x1024.png', 1024),
+          ]:
+              (res / name).write_bytes(make_png(size, size))
+          (res / 'splash.png').write_bytes(make_png(256, 256, (255, 255, 255, 255)))
+          PY
+
+      - name: Generate Xcode project and build unsigned arm64 .app
+        working-directory: native-shells/ios
+        run: |
+          xcodegen generate
+          xcodebuild \
+            -project OmniPackShell.xcodeproj \
+            -scheme OmniPackShell \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build/dd" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR="$PWD/build/out" \
+            build
+          test -f "$PWD/build/out/OmniPackShell.app/OmniPackShell"
+          test -f "$PWD/build/out/OmniPackShell.app/app_config.json"
+          file "$PWD/build/out/OmniPackShell.app/OmniPackShell"
+
+      - name: Package ios-shell-template.ipa
+        working-directory: native-shells/ios
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/out/OmniPackShell.app build/ipa/Payload/
+          cd build/ipa
+          zip -r -y ../../ios-shell-template.ipa Payload
+
+      - name: Upload iOS Shell Template IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-shell-template
+          path: native-shells/ios/ios-shell-template.ipa
